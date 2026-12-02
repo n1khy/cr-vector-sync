@@ -1,6 +1,6 @@
 # System Architecture // CR-VECTOR-SYNC
 ### High-Performance Hardware Alignment & Zero-Allocation Topology
-**Maintainer:** `nff747 <nff747@users.noreply.github.com>`  
+**Maintainer:** `n1khy <n1khy@users.noreply.github.com>`  
 **Domain:** Applied Systems & Graphics Engineering  
 
 ---

@@ -1,6 +1,6 @@
 # ADR 0002: L1 Cacheline Boundary Alignment
 **Status:** Accepted  
-**Deciders:** `nff747`  
+**Deciders:** `n1khy`  
 **Date:** 2026-11-23  
 
 ## Context

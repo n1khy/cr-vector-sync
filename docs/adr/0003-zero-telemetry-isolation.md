@@ -1,6 +1,6 @@
 # ADR 0003: Sovereign Zero-Telemetry Isolation
 **Status:** Accepted  
-**Deciders:** `nff747`  
+**Deciders:** `n1khy`  
 **Date:** 2026-11-23  
 
 ## Context

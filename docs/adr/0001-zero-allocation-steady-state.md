@@ -1,6 +1,6 @@
 # ADR 0001: Zero-Allocation Steady State Invariant
 **Status:** Accepted  
-**Deciders:** `nff747`  
+**Deciders:** `n1khy`  
 **Date:** 2026-11-23  
 
 ## Context
