@@ -1,0 +1,7 @@
+node_modules/
+target/
+__pycache__/
+.pytest_cache/
+dist/
+build/
+.git/
