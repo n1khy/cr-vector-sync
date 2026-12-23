@@ -3,7 +3,6 @@ export class OPFSSync {
   fileHandle: FileSystemFileHandle | null = null;
   private readonly FILENAME: string;
   private readonly TMP_FILENAME: string;
-  private readonly MAGIC_HEADER = 0x56454354; // 'VECT' in hex
 
   constructor(name?: string) {
     this.FILENAME = name === undefined ? 'cr_vector_store.dat' : `cr_vector_store_${encodeURIComponent(name)}.dat`;

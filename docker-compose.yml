@@ -1,6 +1,0 @@
-services:
-  cr-vector-sync:
-    build: .
-    container_name: cr-vector-sync-dev
-    volumes:
-      - .:/app
