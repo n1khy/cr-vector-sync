@@ -29,5 +29,12 @@
     "README.md",
     "LICENSE",
     "NOTICE"
-  ]
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/n1khy/cr-vector-sync.git"
+  }
 }
