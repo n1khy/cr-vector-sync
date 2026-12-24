@@ -135,12 +135,78 @@ export class HNSWGraph {
   }
 
   private removeLinks(node: HNSWNode) {
+    const orphanedAtLevel0: HNSWNode[] = [];
+
     for (const [level, neighborIds] of node.neighbors) {
-      for (const neighborId of neighborIds) {
+      const peers = Array.from(neighborIds).filter(pid => pid !== node.id && this.nodes.has(pid));
+      for (const neighborId of peers) {
         const neighborNode = this.nodes.get(neighborId);
-        neighborNode?.neighbors.get(level)?.delete(node.id);
+        const set = neighborNode?.neighbors.get(level);
+        if (set) {
+          set.delete(node.id);
+          if (level === 0 && set.size === 0 && neighborNode) {
+            orphanedAtLevel0.push(neighborNode);
+          }
+        }
       }
       neighborIds.clear();
+
+      // Repair level-0 connectivity among former neighbors so overwriting a
+      // bridge node cannot strand its neighbors in disconnected components.
+      if (level === 0 && peers.length > 1) {
+        const maxConn = this.M * 2;
+        for (let i = 0; i < peers.length - 1; i++) {
+          const a = this.nodes.get(peers[i]);
+          const b = this.nodes.get(peers[i + 1]);
+          if (!a || !b) continue;
+          let aSet = a.neighbors.get(0);
+          if (!aSet) {
+            aSet = new Set();
+            a.neighbors.set(0, aSet);
+          }
+          let bSet = b.neighbors.get(0);
+          if (!bSet) {
+            bSet = new Set();
+            b.neighbors.set(0, bSet);
+          }
+          aSet.add(b.id);
+          bSet.add(a.id);
+          if (aSet.size > maxConn) this.pruneNeighbors(a, 0, maxConn);
+          if (bSet.size > maxConn) this.pruneNeighbors(b, 0, maxConn);
+        }
+      }
+    }
+
+    // Reattach any level-0 neighbor left with zero edges to its closest remaining node.
+    for (const orphan of orphanedAtLevel0) {
+      const orphanSet = orphan.neighbors.get(0);
+      if (orphanSet && orphanSet.size > 0) continue;
+
+      let best: HNSWNode | null = null;
+      let bestDist = Infinity;
+      for (const candidate of this.nodes.values()) {
+        if (candidate.id === node.id || candidate.id === orphan.id) continue;
+        const candSet = candidate.neighbors.get(0);
+        if (!candSet || candSet.size === 0) continue;
+        const d = this.distance(orphan.vector, candidate.vector);
+        if (d < bestDist) {
+          bestDist = d;
+          best = candidate;
+        }
+      }
+
+      if (best) {
+        const maxConn = this.M * 2;
+        let oSet = orphan.neighbors.get(0);
+        if (!oSet) {
+          oSet = new Set();
+          orphan.neighbors.set(0, oSet);
+        }
+        const bSet = best.neighbors.get(0)!;
+        oSet.add(best.id);
+        bSet.add(orphan.id);
+        if (bSet.size > maxConn) this.pruneNeighbors(best, 0, maxConn);
+      }
     }
   }
 
@@ -254,7 +320,17 @@ export class HNSWGraph {
     }
 
     const ef = Math.max(topK, efSearch ?? this.efConstruction);
-    const candidates = this.searchLayer(query, currObj, ef, 0, true);
+    let candidates = this.searchLayer(query, currObj, ef, 0, true);
+
+    if (candidates.length < topK && currObj !== this.entryPointId) {
+      const fallback = this.searchLayer(query, this.entryPointId, ef, 0, true);
+      const merged = new Map<string, Candidate>();
+      for (const c of candidates) merged.set(c.id, c);
+      for (const c of fallback) {
+        if (!merged.has(c.id)) merged.set(c.id, c);
+      }
+      candidates = Array.from(merged.values()).sort((a, b) => a.dist - b.dist);
+    }
 
     return candidates.slice(0, topK).map(c => ({
       id: c.id,
