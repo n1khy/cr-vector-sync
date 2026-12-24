@@ -1,11 +1,13 @@
-import { dotProduct } from './math.js';
+import { cosineDistance, dotProduct, euclideanDistance } from './math.js';
 import { PriorityQueue } from './priority_queue.js';
+import { VectorDistanceMetric } from './types.js';
 
 export interface HNSWNode {
   id: string;
   vector: Float32Array;
   level: number;
   neighbors: Map<number, Set<string>>;
+  deleted?: boolean;
 }
 
 interface Candidate {
@@ -19,10 +21,12 @@ export class HNSWGraph {
   maxLevel: number = 0;
   M: number = 16;
   efConstruction: number = 64;
+  metric: VectorDistanceMetric = 'dot_product';
 
-  constructor(m: number = 16, efConstruction: number = 64) {
+  constructor(m: number = 16, efConstruction: number = 64, metric: VectorDistanceMetric = 'dot_product') {
     this.M = Math.max(2, m);
     this.efConstruction = Math.max(1, efConstruction);
+    this.metric = metric;
   }
 
   private randomLevel(): number {
@@ -31,10 +35,36 @@ export class HNSWGraph {
   }
 
   private distance(a: Float32Array, b: Float32Array): number {
-    return -dotProduct(a, b);
+    switch (this.metric) {
+      case 'cosine':
+        return cosineDistance(a, b);
+      case 'euclidean':
+        return euclideanDistance(a, b);
+      case 'dot_product':
+      default:
+        return -dotProduct(a, b);
+    }
   }
 
-  private searchLayer(query: Float32Array, entryId: string, ef: number, level: number): Candidate[] {
+  private scoreFromDistance(dist: number): number {
+    switch (this.metric) {
+      case 'cosine':
+        return 1 - dist;
+      case 'euclidean':
+        return -dist;
+      case 'dot_product':
+      default:
+        return -dist;
+    }
+  }
+
+  private searchLayer(
+    query: Float32Array,
+    entryId: string,
+    ef: number,
+    level: number,
+    excludeDeleted: boolean = false
+  ): Candidate[] {
     const entryNode = this.nodes.get(entryId);
     if (!entryNode) return [];
 
@@ -44,7 +74,9 @@ export class HNSWGraph {
     const results = new PriorityQueue<Candidate>(true); // max-heap by dist (worst on top)
 
     candidates.push({ id: entryId, dist: entryDist }, entryDist);
-    results.push({ id: entryId, dist: entryDist }, entryDist);
+    if (!excludeDeleted || !entryNode.deleted) {
+      results.push({ id: entryId, dist: entryDist }, entryDist);
+    }
 
     while (candidates.size() > 0) {
       const current = candidates.pop()!;
@@ -66,11 +98,15 @@ export class HNSWGraph {
 
         const dist = this.distance(query, neighborNode.vector);
         const currentWorst = results.peek();
+        const isLive = !excludeDeleted || !neighborNode.deleted;
+
         if (!currentWorst || dist < currentWorst.priority || results.size() < ef) {
           candidates.push({ id: neighborId, dist }, dist);
-          results.push({ id: neighborId, dist }, dist);
-          if (results.size() > ef) {
-            results.pop();
+          if (isLive) {
+            results.push({ id: neighborId, dist }, dist);
+            if (results.size() > ef) {
+              results.pop();
+            }
           }
         }
       }
@@ -98,8 +134,48 @@ export class HNSWGraph {
     node.neighbors.set(level, keep);
   }
 
+  private removeLinks(node: HNSWNode) {
+    for (const [level, neighborIds] of node.neighbors) {
+      for (const neighborId of neighborIds) {
+        const neighborNode = this.nodes.get(neighborId);
+        neighborNode?.neighbors.get(level)?.delete(node.id);
+      }
+      neighborIds.clear();
+    }
+  }
+
+  delete(id: string): boolean {
+    const node = this.nodes.get(id);
+    if (!node || node.deleted) return false;
+    node.deleted = true;
+    return true;
+  }
+
+  has(id: string): boolean {
+    const node = this.nodes.get(id);
+    return Boolean(node && !node.deleted);
+  }
+
   async insert(id: string, vectorArray: number[]) {
     const vector = new Float32Array(vectorArray);
+
+    const existing = this.nodes.get(id);
+    if (existing) {
+      this.removeLinks(existing);
+      existing.deleted = false;
+      this.nodes.delete(id);
+      if (this.entryPointId === id) {
+        let nextEntry: HNSWNode | null = null;
+        for (const n of this.nodes.values()) {
+          if (!nextEntry || n.level > nextEntry.level) {
+            nextEntry = n;
+          }
+        }
+        this.entryPointId = nextEntry ? nextEntry.id : null;
+        this.maxLevel = nextEntry ? nextEntry.level : 0;
+      }
+    }
+
     const level = this.randomLevel();
     const node: HNSWNode = {
       id,
@@ -178,11 +254,11 @@ export class HNSWGraph {
     }
 
     const ef = Math.max(topK, efSearch ?? this.efConstruction);
-    const candidates = this.searchLayer(query, currObj, ef, 0);
+    const candidates = this.searchLayer(query, currObj, ef, 0, true);
 
     return candidates.slice(0, topK).map(c => ({
       id: c.id,
-      score: -c.dist
+      score: this.scoreFromDistance(c.dist)
     }));
   }
 }
