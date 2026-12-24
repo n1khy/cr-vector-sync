@@ -18,7 +18,7 @@ const results = await db.search([1, 0], 5, { metric: 'cosine', filter: { categor
 All public symbols are re-exported from `src/index.ts`:
 
 - **Database:** `LocalVectorDB`, `VectorDBConfig`
-- **Operation log & vector clocks:** `CRDTLog`, `Operation`, `VectorClock`, `CausalRelation`, `compareVectorClocks`, `mergeVectorClocks`
+- **Operation log & vector clocks:** `CRDTLog`, `CRDTLogSnapshot`, `Operation`, `VectorClock`, `CausalRelation`, `compareVectorClocks`, `mergeVectorClocks`
 - **Compute:** `WebGPUCompute` (WebGPU shader when available, CPU fallback otherwise)
 - **OPFS helper:** `OPFSSync`
 - **Sync adapter:** `BroadcastChannelSync`, `SyncAdapter`
@@ -33,7 +33,7 @@ All public symbols are re-exported from `src/index.ts`:
 - `OPFSSync` writes raw vector bytes only — it does **not** persist record IDs, metadata, or the operation log, and `init()` does not restore prior state. Failed writes may return `false` silently.
 - `CRDTLog` orders operations deterministically and retains deletion tombstones during compaction. It does not provide authenticated peers, durable sync, causal-stability tracking, or safe tombstone garbage collection.
 - `BroadcastChannelSync` only communicates across same-origin browser contexts.
-- `HNSWGraph` (currently a linear-scan placeholder without graph linking) and scalar quantization helpers are standalone utilities and are not integrated into `LocalVectorDB.search`.
+- `HNSWGraph` (multi-layer HNSW graph with greedy upper-layer descent and ef-bounded layer-0 beam search) and scalar quantization helpers are standalone utilities and are not integrated into `LocalVectorDB.search`.
 
 ## Development
 

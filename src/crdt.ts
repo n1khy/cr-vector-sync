@@ -8,6 +8,13 @@ export type Operation = {
   deleted?: boolean;
 };
 
+export type CRDTLogSnapshot = {
+  version: 1;
+  localId: string;
+  logicalClock: number;
+  log: Operation[];
+};
+
 export type VectorClock = Record<string, number>;
 
 export type CausalRelation = 'EQUALS' | 'HAPPENS_BEFORE' | 'HAPPENS_AFTER' | 'CONCURRENT';
@@ -139,5 +146,53 @@ export class CRDTLog {
       retained: this.log.length,
       purged: initialCount - this.log.length
     };
+  }
+
+  toSnapshot(): CRDTLogSnapshot {
+    const sortedLog = [...this.log]
+      .sort(compareOperations)
+      .map(op => ({
+        ...op,
+        vector: [...op.vector],
+        metadata: { ...op.metadata }
+      }));
+
+    return {
+      version: 1,
+      localId: this.localId,
+      logicalClock: this.logicalClock,
+      log: sortedLog
+    };
+  }
+
+  serialize(): string {
+    return JSON.stringify(this.toSnapshot());
+  }
+
+  static fromSnapshot(snapshot: CRDTLogSnapshot): CRDTLog {
+    if (!snapshot || snapshot.version !== 1 || !Array.isArray(snapshot.log)) {
+      throw new Error('Invalid CRDTLog snapshot');
+    }
+
+    const instance = new CRDTLog();
+    instance.localId = snapshot.localId;
+    instance.log = snapshot.log
+      .map(op => ({
+        ...op,
+        vector: [...op.vector],
+        metadata: { ...op.metadata }
+      }))
+      .sort(compareOperations);
+
+    let maxClock = snapshot.logicalClock || 0;
+    for (const op of instance.log) {
+      maxClock = Math.max(maxClock, op.clock || 0);
+    }
+    instance.logicalClock = maxClock;
+    return instance;
+  }
+
+  static deserialize(raw: string): CRDTLog {
+    return CRDTLog.fromSnapshot(JSON.parse(raw) as CRDTLogSnapshot);
   }
 }

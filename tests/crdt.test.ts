@@ -127,3 +127,49 @@ describe('CRDTLog Log Compaction', () => {
     expect(peer.getState()[0].vector).toEqual([2]);
   });
 });
+
+describe('CRDTLog Snapshot Serialization', () => {
+  test('round-trips log state, tombstones, clock, and localId via serialize/deserialize', () => {
+    const peer = new CRDTLog();
+    peer.localId = 'peer-persist';
+    peer.append({ id: 'a', vector: [1, 2], metadata: { tag: 'x' } });
+    peer.append({ id: 'b', vector: [3, 4], metadata: { tag: 'y' } });
+    peer.delete('a');
+
+    const serialized = peer.serialize();
+    const restored = CRDTLog.deserialize(serialized);
+
+    expect(restored.localId).toBe('peer-persist');
+    expect(restored.logicalClock).toBe(peer.logicalClock);
+    expect(restored.getVectorClock()).toEqual(peer.getVectorClock());
+    expect(restored.getState()).toEqual(peer.getState());
+    expect(restored.serialize()).toBe(serialized);
+  });
+
+  test('maintains concurrent merge consistency after reloading from a snapshot', () => {
+    const peerA = new CRDTLog();
+    peerA.localId = 'peerA';
+    const peerB = new CRDTLog();
+    peerB.localId = 'peerB';
+
+    peerA.append({ id: 'shared', vector: [1, 0], metadata: { v: 1 } });
+    peerB.merge(peerA.log);
+
+    // Concurrent updates before reload
+    peerA.append({ id: 'onlyA', vector: [0, 1], metadata: { from: 'A' } });
+    peerB.append({ id: 'onlyB', vector: [1, 1], metadata: { from: 'B' } });
+    peerB.delete('shared');
+
+    const reloadedA = CRDTLog.deserialize(peerA.serialize());
+    reloadedA.merge(peerB.log);
+    peerB.merge(reloadedA.log);
+
+    expect(reloadedA.getVectorClock()).toEqual(peerB.getVectorClock());
+    expect(reloadedA.getState().map(o => o.id).sort()).toEqual(['onlyA', 'onlyB']);
+    expect(peerB.getState().map(o => o.id).sort()).toEqual(['onlyA', 'onlyB']);
+  });
+
+  test('rejects invalid snapshot payloads', () => {
+    expect(() => CRDTLog.fromSnapshot({ version: 2, localId: 'x', logicalClock: 0, log: [] } as any)).toThrow('Invalid CRDTLog snapshot');
+  });
+});
